@@ -1,152 +1,179 @@
-/**
- * 安全路由 Hook - 完全代替原生的 useRouter 和 useLocalSearchParams
- *
- * 提供的 Hook：
- * - useSafeRouter: 代替 useRouter，包含所有路由方法，并对 push/replace/navigate/setParams 进行安全编码
- * - useSafeSearchParams: 代替 useLocalSearchParams，获取路由参数
- *
- * 解决的问题：
- * 1. URI 编解码不对称 - useLocalSearchParams 会自动解码，但 router.push 不会自动编码，
- *    当参数包含 % 等特殊字符时会拿到错误的值
- * 2. 类型丢失 - URL 参数全是 string，Number/Boolean 类型会丢失
- * 3. 嵌套对象无法传递 - URL search params 不支持嵌套结构
- *
- * 解决方案：
- * 采用 Payload 模式，将所有参数打包成 JSON 并 Base64 编码后传递，
- * 接收时再解码还原，确保数据完整性和类型安全。
- *
- * 优点：
- * 1. 自动处理所有特殊字符（如 %、&、=、中文、Emoji 等）
- * 2. 保留数据类型（Number、Boolean 不会变成 String）
- * 3. 支持嵌套对象和数组传递
- * 4. 三端兼容（iOS、Android、Web）
- *
- * 使用方式：
- * ```tsx
- * // 发送端 - 使用 useSafeRouter 代替 useRouter
- * const router = useSafeRouter();
- * router.push('/detail', { id: 123, uri: 'file:///path/%40test.mp3' });
- * router.replace('/home', { tab: 'settings' });
- * router.navigate('/profile', { userId: 456 });
- * router.back();
- * if (router.canGoBack()) { ... }
- * router.setParams({ updated: true });
- *
- * // 接收端 - 使用 useSafeSearchParams 代替 useLocalSearchParams
- * const { id, uri } = useSafeSearchParams<{ id: number; uri: string }>();
- * ```
- */
-import { useMemo } from 'react';
-import { useRouter as useExpoRouter, useLocalSearchParams as useExpoParams } from 'expo-router';
+import { useMemo, useCallback } from 'react';
+import {
+  useRouter as useExpoRouter,
+  useLocalSearchParams as useExpoParams,
+} from 'expo-router';
 import { Base64 } from 'js-base64';
 
 const PAYLOAD_KEY = '__safeRouterPayload__';
-const LOG_PREFIX = '[SafeRouter]';
 
+function isPlainPrimitives(params: Record<string, unknown>): boolean {
+  return Object.values(params).every(
+    (v) =>
+      v === undefined ||
+      v === null ||
+      typeof v === 'string' ||
+      typeof v === 'number' ||
+      typeof v === 'boolean'
+  );
+}
 
-const getCurrentParams = (rawParams: Record<string, string | string[]>): Record<string, unknown> => {
-  const payload = rawParams[PAYLOAD_KEY];
-  if (payload && typeof payload === 'string') {
-    const decoded = deserializeParams<Record<string, unknown>>(payload);
-    if (decoded && Object.keys(decoded).length > 0) {
-      return decoded;
+function serializeParams(params: Record<string, unknown>): Record<string, string> {
+  const cleaned: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '') {
+      cleaned[k] = v;
     }
   }
-  const { [PAYLOAD_KEY]: _, ...rest } = rawParams;
-  return rest as Record<string, unknown>;
-};
+  const keys = Object.keys(cleaned);
+  if (keys.length === 0) return {};
 
-const serializeParams = (params: Record<string, unknown>): string => {
+  // 简单标量参数直接输出人类可读的标准 Query String（如 ?dreamId=42&interpreter=freud）
+  if (isPlainPrimitives(cleaned)) {
+    const out: Record<string, string> = {};
+    for (const key of keys) {
+      out[key] = String(cleaned[key]);
+    }
+    return out;
+  }
+
   try {
-    const jsonStr = JSON.stringify(params);
-    return Base64.encode(jsonStr);
-  } catch (error) {
-    console.error(LOG_PREFIX, 'serialize failed:', error instanceof Error ? error.message : 'Unknown error');
-    return '';
+    return { [PAYLOAD_KEY]: Base64.encodeURI(JSON.stringify(cleaned)) };
+  } catch {
+    return {};
   }
-};
+}
 
-const deserializeParams = <T = Record<string, unknown>>(
-  payload: string | string[] | undefined
-): T | null => {
-  if (!payload || typeof payload !== 'string') {
-    return null;
+function coerceParamValue(key: string, val: string): unknown {
+  if (key === 'dreamId' && /^\d+$/.test(val)) {
+    return Number(val);
   }
-  try {
-    const jsonStr = Base64.decode(payload);
-    return JSON.parse(jsonStr) as T;
-  } catch (error) {
-    console.error(LOG_PREFIX, 'deserialize failed:', error instanceof Error ? error.message : 'Unknown error');
-    return null;
+  if (val === 'true') return true;
+  if (val === 'false') return false;
+  return val;
+}
+
+function decodeParams(rawParams: Record<string, string | string[]>): Record<string, unknown> {
+  const payload = rawParams[PAYLOAD_KEY];
+  if (payload && typeof payload === 'string') {
+    try {
+      const jsonStr = Base64.decode(payload);
+      const parsed = JSON.parse(jsonStr);
+      if (parsed && typeof parsed === 'object') {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // fall through to standard query params
+    }
   }
-};
 
-
-/**
- * 安全路由 Hook，用于页面跳转，代替 useRouter
- * @returns 路由方法（继承 useRouter 所有方法，并对以下方法进行安全编码）
- * - push(pathname, params) - 入栈新页面
- * - replace(pathname, params) - 替换当前页面
- * - navigate(pathname, params) - 智能跳转（已存在则返回，否则 push）
- * - setParams(params) - 更新当前页面参数（合并现有参数）
- */
-export function useSafeRouter() {
-  const router = useExpoRouter();
-  const rawParams = useExpoParams<Record<string, string | string[]>>();
-
-  const push = (pathname: string, params: Record<string, unknown> = {}) => {
-    const encodedPayload = serializeParams(params);
-    router.push({
-      pathname: pathname as `/${string}`,
-      params: { [PAYLOAD_KEY]: encodedPayload },
-    });
-  };
-
-  const replace = (pathname: string, params: Record<string, unknown> = {}) => {
-    const encodedPayload = serializeParams(params);
-    router.replace({
-      pathname: pathname as `/${string}`,
-      params: { [PAYLOAD_KEY]: encodedPayload },
-    });
-  };
-
-  const navigate = (pathname: string, params: Record<string, unknown> = {}) => {
-    const encodedPayload = serializeParams(params);
-    router.navigate({
-      pathname: pathname as `/${string}`,
-      params: { [PAYLOAD_KEY]: encodedPayload },
-    });
-  };
-
-  const setParams = (params: Record<string, unknown>) => {
-    const currentParams = getCurrentParams(rawParams);
-    const mergedParams = { ...currentParams, ...params };
-    const encodedPayload = serializeParams(mergedParams);
-    router.setParams({ [PAYLOAD_KEY]: encodedPayload });
-  };
-
-  return {
-    ...router,
-    push,
-    replace,
-    navigate,
-    setParams,
-  };
+  const result: Record<string, unknown> = {};
+  for (const [key, raw] of Object.entries(rawParams)) {
+    if (key === PAYLOAD_KEY) continue;
+    const single = Array.isArray(raw) ? raw[0] : raw;
+    if (typeof single === 'string') {
+      result[key] = coerceParamValue(key, single);
+    }
+  }
+  return result;
 }
 
 /**
- * 安全获取路由参数 Hook，用于接收方，代替 useLocalSearchParams
- * 兼容两种跳转方式：
- * 1. useSafeRouter 跳转 - 自动解码 Payload
- * 2. 外部跳转（深链接、浏览器直接访问等）- 回退到原始参数
- * @returns 解码后的参数对象，类型安全
+ * 稳定记忆化的安全路由 Hook：
+ * - 不订阅 URL params 避免无关重渲染
+ * - 短标量参数输出可读 Query String（?dreamId=42&interpreter=freud），拒绝把长文本塞进 URL
+ */
+export function useSafeRouter() {
+  const router = useExpoRouter();
+
+  const push = useCallback(
+    (pathname: string, params?: Record<string, unknown>) => {
+      const serialized = params ? serializeParams(params) : {};
+      if (Object.keys(serialized).length === 0) {
+        router.push(pathname as `/${string}`);
+        return;
+      }
+      router.push({
+        pathname: pathname as `/${string}`,
+        params: serialized,
+      });
+    },
+    [router]
+  );
+
+  const replace = useCallback(
+    (pathname: string, params?: Record<string, unknown>) => {
+      const serialized = params ? serializeParams(params) : {};
+      if (Object.keys(serialized).length === 0) {
+        router.replace(pathname as `/${string}`);
+        return;
+      }
+      router.replace({
+        pathname: pathname as `/${string}`,
+        params: serialized,
+      });
+    },
+    [router]
+  );
+
+  const navigate = useCallback(
+    (pathname: string, params?: Record<string, unknown>) => {
+      const serialized = params ? serializeParams(params) : {};
+      if (Object.keys(serialized).length === 0) {
+        router.navigate(pathname as `/${string}`);
+        return;
+      }
+      router.navigate({
+        pathname: pathname as `/${string}`,
+        params: serialized,
+      });
+    },
+    [router]
+  );
+
+  const setParams = useCallback(
+    (params: Record<string, unknown>) => {
+      router.setParams(serializeParams(params));
+    },
+    [router]
+  );
+
+  const back = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/');
+    }
+  }, [router]);
+
+  const canGoBack = useCallback(() => router.canGoBack(), [router]);
+
+  return useMemo(
+    () => ({
+      push,
+      replace,
+      navigate,
+      setParams,
+      back,
+      canGoBack,
+    }),
+    [push, replace, navigate, setParams, back, canGoBack]
+  );
+}
+
+/**
+ * 安全获取路由参数 Hook：兼容标准 Query String 与旧版 Base64 Payload
  */
 export function useSafeSearchParams<T = Record<string, unknown>>(): T {
   const rawParams = useExpoParams<Record<string, string | string[]>>();
+  const key = JSON.stringify(rawParams);
 
-  const decodedParams = useMemo(() => {
-    return getCurrentParams(rawParams) as T;
-  }, [rawParams]);
-
-  return decodedParams;
+  return useMemo(() => {
+    try {
+      const parsed = JSON.parse(key) as Record<string, string | string[]>;
+      return decodeParams(parsed) as T;
+    } catch {
+      return {} as T;
+    }
+  }, [key]);
 }

@@ -1,22 +1,53 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  type ReactNode,
+} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { BASE_URL } from '@/utils/api';
-import { getDeviceId } from '@/hooks/useDeviceId';
+import {
+  AUTH_TOKEN_STORAGE_KEY,
+  LEGACY_AUTH_TOKEN_KEY,
+  ApiError,
+  fetchMe,
+  getStoredAuthToken,
+  logoutApi,
+  onSessionExpired,
+  sendAuthCode,
+  setMemoryAuthToken,
+  verifyAuthCode,
+  type AuthUser,
+} from '@/utils/api';
+import { secureStorage, invalidateDreamsCache } from '@/utils/storage';
+import { sanitizeErrorMessage } from '@/constants/dream';
 
-const AUTH_TOKEN_KEY = '@dreamdiscover:auth_token';
 const AUTH_USER_KEY = '@dreamdiscover:auth_user';
 
-export interface User {
-  id: string;
-  email?: string;
-}
+export type User = AuthUser;
 
 interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  sendCode: (email: string) => Promise<{ success: boolean; error?: string }>;
-  verifyCode: (email: string, code: string) => Promise<{ success: boolean; error?: string }>;
+  sessionExpiredNotice: string | null;
+  clearSessionExpiredNotice: () => void;
+  sendCode: (email: string) => Promise<{
+    success: boolean;
+    cooldown?: number;
+    expiresIn?: number;
+    error?: string;
+  }>;
+  verifyCode: (
+    email: string,
+    code: string
+  ) => Promise<{
+    success: boolean;
+    migratedCount?: number;
+    error?: string;
+  }>;
   logout: () => Promise<void>;
   getToken: () => Promise<string | null>;
 }
@@ -26,113 +57,154 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState<string | null>(null);
 
-  // Load auth state from AsyncStorage on mount
-  useEffect(() => {
-    const loadAuth = async () => {
-      try {
-        const [tokenJson, userJson] = await Promise.all([
-          AsyncStorage.getItem(AUTH_TOKEN_KEY),
-          AsyncStorage.getItem(AUTH_USER_KEY),
-        ]);
-        if (tokenJson && userJson) {
-          const userData = JSON.parse(userJson);
-          setUser(userData);
-        }
-      } catch {
-        // ignore
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    loadAuth();
+  const clearLocalAuth = useCallback(async () => {
+    setMemoryAuthToken(null);
+    await Promise.all([
+      secureStorage.deleteItem(AUTH_TOKEN_STORAGE_KEY),
+      AsyncStorage.multiRemove([LEGACY_AUTH_TOKEN_KEY, AUTH_USER_KEY]).catch(() => undefined),
+    ]);
+    await invalidateDreamsCache();
+    setUser(null);
   }, []);
 
-  const sendCode = useCallback(async (email: string): Promise<{ success: boolean; error?: string }> => {
-    try {
-      const res = await fetch(`${BASE_URL}/api/v1/auth/send-code`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        return { success: false, error: data.error || '发送失败' };
+  // 启动时恢复登录态并调用 /api/v1/auth/me 校验有效性
+  useEffect(() => {
+    let active = true;
+
+    const loadAuth = async () => {
+      try {
+        const [token, userJson] = await Promise.all([
+          getStoredAuthToken(),
+          AsyncStorage.getItem(AUTH_USER_KEY),
+        ]);
+
+        if (!token) {
+          if (active) setUser(null);
+          return;
+        }
+
+        if (userJson && active) {
+          try {
+            const parsed = JSON.parse(userJson) as User;
+            if (parsed?.id) setUser(parsed);
+          } catch {
+            // ignore corrupted user json
+          }
+        }
+
+        try {
+          const { user: verifiedUser } = await fetchMe();
+          if (active && verifiedUser.id) {
+            await AsyncStorage.setItem(AUTH_USER_KEY, JSON.stringify(verifiedUser));
+            setUser(verifiedUser);
+          }
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 401) {
+            await clearLocalAuth();
+          }
+        }
+      } catch {
+        // ignore storage errors
+      } finally {
+        if (active) setIsLoading(false);
       }
-      return { success: true };
-    } catch (err: any) {
-      return { success: false, error: err.message };
+    };
+
+    loadAuth();
+    return () => {
+      active = false;
+    };
+  }, [clearLocalAuth]);
+
+  // 订阅全局 401 SESSION_EXPIRED，自动清理登录态并提示
+  useEffect(() => {
+    return onSessionExpired((msg) => {
+      clearLocalAuth().then(() => {
+        setSessionExpiredNotice(msg || '登录已过期，请重新登录');
+      });
+    });
+  }, [clearLocalAuth]);
+
+  const clearSessionExpiredNotice = useCallback(() => {
+    setSessionExpiredNotice(null);
+  }, []);
+
+  const sendCode = useCallback(async (email: string) => {
+    try {
+      const result = await sendAuthCode(email);
+      return {
+        success: true,
+        cooldown: result.cooldown,
+        expiresIn: result.expires_in,
+      };
+    } catch (err) {
+      return {
+        success: false,
+        error: sanitizeErrorMessage(err, '验证码发送失败，请稍后重试'),
+      };
     }
   }, []);
 
-  const verifyCode = useCallback(async (email: string, code: string): Promise<{ success: boolean; error?: string }> => {
+  const verifyCode = useCallback(async (email: string, code: string) => {
     try {
-      const res = await fetch(`${BASE_URL}/api/v1/auth/verify-code`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, code }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        return { success: false, error: data.error || '验证失败' };
-      }
-
-      // Save token and user
-      await AsyncStorage.setItem(AUTH_TOKEN_KEY, JSON.stringify(data.token));
-      await AsyncStorage.setItem(AUTH_USER_KEY, JSON.stringify(data.user));
-      setUser(data.user);
-
-      // Auto-migrate anonymous device data to logged-in user
-      try {
-        const deviceId = await getDeviceId();
-        await fetch(`${BASE_URL}/api/v1/migrate-device-data`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${data.token}`,
-            // 服务端以该请求头为准确定要迁移的设备，不信任 body 里的 device_id
-            'x-device-id': deviceId,
-          },
-          body: JSON.stringify({ device_id: deviceId }),
-        });
-      } catch {
-        // ignore migration errors
-      }
-
-      return { success: true };
-    } catch (err: any) {
-      return { success: false, error: err.message };
+      const result = await verifyAuthCode(email, code);
+      setMemoryAuthToken(result.token);
+      await Promise.all([
+        secureStorage.setItem(AUTH_TOKEN_STORAGE_KEY, result.token),
+        AsyncStorage.setItem(AUTH_USER_KEY, JSON.stringify(result.user)),
+      ]);
+      // 先失效首页缓存再切换登录态，避免迁移后读到旧游客缓存
+      await invalidateDreamsCache();
+      setSessionExpiredNotice(null);
+      setUser(result.user);
+      return {
+        success: true,
+        migratedCount: result.migrated_count,
+      };
+    } catch (err) {
+      return {
+        success: false,
+        error: sanitizeErrorMessage(err, '验证码错误或已过期'),
+      };
     }
   }, []);
 
   const logout = useCallback(async () => {
-    await AsyncStorage.multiRemove([AUTH_TOKEN_KEY, AUTH_USER_KEY]);
-    setUser(null);
-  }, []);
+    await logoutApi();
+    await clearLocalAuth();
+  }, [clearLocalAuth]);
 
   const getToken = useCallback(async (): Promise<string | null> => {
-    try {
-      const tokenJson = await AsyncStorage.getItem(AUTH_TOKEN_KEY);
-      if (!tokenJson) return null;
-      return JSON.parse(tokenJson);
-    } catch {
-      return null;
-    }
+    return getStoredAuthToken();
   }, []);
 
-  return (
-    <AuthContext.Provider value={{
+  const value = useMemo<AuthContextType>(
+    () => ({
       user,
-      isAuthenticated: !!user,
+      isAuthenticated: Boolean(user),
       isLoading,
+      sessionExpiredNotice,
+      clearSessionExpiredNotice,
       sendCode,
       verifyCode,
       logout,
       getToken,
-    }}>
-      {children}
-    </AuthContext.Provider>
+    }),
+    [
+      user,
+      isLoading,
+      sessionExpiredNotice,
+      clearSessionExpiredNotice,
+      sendCode,
+      verifyCode,
+      logout,
+      getToken,
+    ]
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export const useAuth = (): AuthContextType => {

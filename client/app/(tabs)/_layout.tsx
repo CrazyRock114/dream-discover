@@ -1,64 +1,117 @@
+import React from 'react';
 import { Tabs } from 'expo-router';
-import { Platform } from 'react-native';
+import { Platform, View, Text, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { FontAwesome6 } from '@expo/vector-icons';
-import { useCSSVariable } from 'uniwind';
+import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 
-export default function TabLayout() {
+const TAB_ITEMS: Record<
+  string,
+  { label: string; icon: 'moon' | 'microphone' | 'user' }
+> = {
+  index: { label: '梦境', icon: 'moon' },
+  record: { label: '录梦', icon: 'microphone' },
+  profile: { label: '我的', icon: 'user' },
+};
+
+function NocturnalTabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
-  const [background, muted, accent, border] = useCSSVariable([
-    '--color-background',
-    '--color-muted',
-    '--color-accent',
-    '--color-border',
-  ]) as string[];
+  const bottomPad = Platform.OS === 'web' ? 6 : Math.max(insets.bottom, 6);
 
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarStyle: {
-          backgroundColor: 'rgba(13, 16, 38, 0.95)',
-          borderTopWidth: 1,
-          borderTopColor: border || 'rgba(167, 139, 250, 0.15)',
-          height: Platform.OS === 'web' ? 55 : 50 + insets.bottom,
-          paddingBottom: Platform.OS === 'web' ? 0 : insets.bottom,
-        },
-        tabBarActiveTintColor: accent || '#A78BFA',
-        tabBarInactiveTintColor: muted || '#6B6890',
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: '600',
-        },
+    <View
+      style={{
+        backgroundColor: '#0C1026',
+        borderTopWidth: 1,
+        borderTopColor: 'rgba(196, 181, 253, 0.16)',
+        paddingBottom: bottomPad,
+        paddingTop: 6,
       }}
     >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: '梦境',
-          tabBarIcon: ({ color }) => (
-            <FontAwesome6 name="moon" size={20} color={color} />
-          ),
+      <View
+        style={{
+          flexDirection: 'row',
+          width: '100%',
+          maxWidth: 520,
+          alignSelf: 'center',
+          paddingHorizontal: 12,
         }}
-      />
-      <Tabs.Screen
-        name="record"
-        options={{
-          title: '录梦',
-          tabBarIcon: ({ color }) => (
-            <FontAwesome6 name="microphone" size={20} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: '我的',
-          tabBarIcon: ({ color }) => (
-            <FontAwesome6 name="user" size={20} color={color} />
-          ),
-        }}
-      />
+      >
+        {state.routes.map((route, index) => {
+          const item = TAB_ITEMS[route.name];
+          if (!item) return null;
+          const isFocused = state.index === index;
+
+          const onPress = () => {
+            const event = navigation.emit({
+              type: 'tabPress',
+              target: route.key,
+              canPreventDefault: true,
+            });
+            if (!isFocused && !event.defaultPrevented) {
+              navigation.navigate(route.name, route.params);
+            }
+          };
+
+          const onLongPress = () => {
+            navigation.emit({
+              type: 'tabLongPress',
+              target: route.key,
+            });
+          };
+
+          return (
+            <TouchableOpacity
+              key={route.key}
+              onPress={onPress}
+              onLongPress={onLongPress}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isFocused }}
+              accessibilityLabel={item.label}
+              style={{
+                flex: 1,
+                minHeight: 46,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: 14,
+                backgroundColor: isFocused ? 'rgba(124, 58, 237, 0.16)' : 'transparent',
+                paddingVertical: 4,
+                gap: 3,
+              }}
+            >
+              <FontAwesome6
+                name={item.icon}
+                size={18}
+                color={isFocused ? '#C4B5FD' : '#9895B8'}
+              />
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: isFocused ? '700' : '500',
+                  color: isFocused ? '#EDE9FE' : '#9895B8',
+                }}
+              >
+                {item.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+export default function TabLayout() {
+  return (
+    <Tabs
+      tabBar={(props) => <NocturnalTabBar {...props} />}
+      screenOptions={{
+        headerShown: false,
+      }}
+    >
+      <Tabs.Screen name="index" options={{ title: '梦境' }} />
+      <Tabs.Screen name="record" options={{ title: '录梦' }} />
+      <Tabs.Screen name="profile" options={{ title: '我的' }} />
     </Tabs>
   );
 }

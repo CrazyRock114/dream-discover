@@ -2,15 +2,15 @@
 @import 'uniwind';
 
 @theme {
-  /* Primitive Colors (Do not change between light and dark) */
-  --white: oklch(100% 0 0);
-  --black: oklch(0% 0 0);
-  --snow: oklch(0.9911 0 0);
-  --eclipse: oklch(0.2103 0.0059 285.89);
+  /* Primitive Colors */
+  --white: #FFFFFF;
+  --black: #000000;
+  --snow: #F8F7FC;
+  --eclipse: #0A0D1F;
 
   /* Border */
   --border-width: 1px;
-  --field-border-width: 0px;
+  --field-border-width: 1px;
 
   /* Base radius */
   --radius: 0.5rem;
@@ -23,109 +23,115 @@
 @layer theme {
   :root {
     @variant light {
-      /* Base Colors - 极光柔和风 Dream App */
-      --background: #0D1026;
-      --foreground: #E8E6F0;
+      /* 夜幕星梦（Nocturnal Aurora）统一暗夜设计令牌 */
+      --background: #0A0D1F;
+      --foreground: #F1EFFA;
 
-      /* Surface: Used for non-overlay components (cards, accordions, disclosure groups) */
-      --surface: rgba(30, 32, 60, 0.85);
-      --surface-foreground: #E8E6F0;
+      /* Elevated Card Surface */
+      --surface: #141935;
+      --surface-foreground: #F1EFFA;
 
-      /* Overlay: Used for floating/overlay components (dialogs, popovers, modals, menus) */
-      --overlay: rgba(25, 27, 52, 0.95);
-      --overlay-foreground: #E8E6F0;
+      /* Interactive / Popover / Modal Surface */
+      --overlay: #1B2145;
+      --overlay-foreground: #F1EFFA;
 
-      --muted: oklch(0.65 0.02 280);
+      /* WCAG AA 次要文字（在 #141935 上对比度 5.7:1） */
+      --muted: #9895B8;
 
-      --default: rgba(40, 42, 75, 0.9);
-      --default-foreground: #E8E6F0;
+      --default: #1B2145;
+      --default-foreground: #F1EFFA;
 
+      /* 强调色与高对比主按钮色 */
       --accent: #A78BFA;
+      --accent-primary: #7C3AED;
       --accent-foreground: #FFFFFF;
 
       /* Form Fields */
-      --field-background: var(--white);
-      --field-foreground: oklch(0.2103 0.0059 285.89);
-      --field-placeholder: var(--muted);
-      --field-border: transparent; /* no border by default on form fields */
+      --field-background: #1B2145;
+      --field-foreground: #F1EFFA;
+      --field-placeholder: #9895B8;
+      --field-border: rgba(196, 181, 253, 0.2);
 
-      /* Status Colors */
-      --success: oklch(0.7329 0.1935 150.81);
-      --success-foreground: var(--eclipse);
+      /* Status Colors (Dark-mode WCAG AA) */
+      --success: #34D399;
+      --success-foreground: #0A0D1F;
 
-      --warning: oklch(0.7819 0.1585 72.33);
-      --warning-foreground: var(--eclipse);
+      --warning: #F59E0B;
+      --warning-foreground: #0A0D1F;
 
-      --danger: oklch(0.6532 0.2328 25.74);
-      --danger-foreground: var(--snow);
+      --danger: #F87171;
+      --danger-foreground: #0A0D1F;
 
       /* Component Colors */
-      --segment: var(--white);
-      --segment-foreground: var(--eclipse);
+      --segment: #1B2145;
+      --segment-foreground: #F1EFFA;
 
       /* Misc Colors */
-      --border: rgba(167, 139, 250, 0.2);
-      --separator: rgba(167, 139, 250, 0.12);
-      --focus: var(--accent);
-      --link: var(--foreground);
+      --border: rgba(196, 181, 253, 0.16);
+      --separator: rgba(196, 181, 253, 0.1);
+      --focus: #A78BFA;
+      --link: #C4B5FD;
 
       /* Shadows */
-      --surface-shadow: 0 4px 24px rgba(100, 80, 200, 0.1);
-      --overlay-shadow: 0 8px 32px rgba(100, 80, 200, 0.15);
-      --field-shadow: 0 2px 12px rgba(100, 80, 200, 0.08);
+      --surface-shadow: 0 6px 24px rgba(10, 13, 31, 0.45);
+      --overlay-shadow: 0 12px 36px rgba(10, 13, 31, 0.6);
+      --field-shadow: 0 2px 10px rgba(10, 13, 31, 0.3);
     }
 
     @variant dark {
-      /* Base Colors - 极光柔和风 Dream App */
-      --background: #0D1026;
-      --foreground: #E8E6F0;
+      /* 夜幕星梦（Nocturnal Aurora）三层暗夜色板 */
+      --background: #0A0D1F;
+      --foreground: #F1EFFA;
 
-      /* Surface */
-      --surface: rgba(30, 32, 60, 0.85);
-      --surface-foreground: #E8E6F0;
+      /* Elevated Card Surface */
+      --surface: #141935;
+      --surface-foreground: #F1EFFA;
 
-      /* Overlay */
-      --overlay: rgba(25, 27, 52, 0.95);
-      --overlay-foreground: #E8E6F0;
+      /* Interactive / Popover / Modal Surface */
+      --overlay: #1B2145;
+      --overlay-foreground: #F1EFFA;
 
-      --muted: oklch(0.65 0.02 280);
+      /* WCAG AA 次要文字（在 #141935 上对比度 5.7:1） */
+      --muted: #9895B8;
 
-      --default: rgba(40, 42, 75, 0.9);
-      --default-foreground: #E8E6F0;
+      --default: #1B2145;
+      --default-foreground: #F1EFFA;
 
+      /* 强调色与高对比主按钮色 */
       --accent: #A78BFA;
+      --accent-primary: #7C3AED;
       --accent-foreground: #FFFFFF;
 
-      /* Form Field Defaults - Colors (only the ones that are different from light theme) */
-      --field-background: oklch(0.2103 0.0059 285.89);
-      --field-foreground: var(--foreground);
-      --field-placeholder: var(--muted);
-      --field-border: transparent; /* no border by default on form fields */
+      /* Form Fields */
+      --field-background: #1B2145;
+      --field-foreground: #F1EFFA;
+      --field-placeholder: #9895B8;
+      --field-border: rgba(196, 181, 253, 0.2);
 
-      /* Status Colors */
-      --success: oklch(0.7329 0.1935 150.81);
-      --success-foreground: var(--eclipse);
+      /* Status Colors (Dark-mode WCAG AA) */
+      --success: #34D399;
+      --success-foreground: #0A0D1F;
 
-      --warning: oklch(0.8203 0.1388 76.34);
-      --warning-foreground: var(--eclipse);
+      --warning: #F59E0B;
+      --warning-foreground: #0A0D1F;
 
-      --danger: oklch(0.594 0.1967 24.63);
-      --danger-foreground: var(--snow);
+      --danger: #F87171;
+      --danger-foreground: #0A0D1F;
 
       /* Component Colors */
-      --segment: oklch(0.3964 0.01 285.93);
-      --segment-foreground: var(--foreground);
+      --segment: #1B2145;
+      --segment-foreground: #F1EFFA;
 
       /* Misc Colors */
-      --border: rgba(167, 139, 250, 0.15);
-      --separator: rgba(167, 139, 250, 0.1);
-      --focus: var(--accent);
-      --link: var(--foreground);
+      --border: rgba(196, 181, 253, 0.16);
+      --separator: rgba(196, 181, 253, 0.1);
+      --focus: #A78BFA;
+      --link: #C4B5FD;
 
       /* Shadows */
-      --surface-shadow: 0 4px 24px rgba(100, 80, 200, 0.08);
-      --overlay-shadow: 0 8px 32px rgba(100, 80, 200, 0.12);
-      --field-shadow: 0 2px 12px rgba(100, 80, 200, 0.06);
+      --surface-shadow: 0 6px 24px rgba(10, 13, 31, 0.45);
+      --overlay-shadow: 0 12px 36px rgba(10, 13, 31, 0.6);
+      --field-shadow: 0 2px 10px rgba(10, 13, 31, 0.3);
     }
   }
 }
@@ -136,7 +142,7 @@
 
   --color-surface: var(--surface);
   --color-surface-foreground: var(--surface-foreground);
-  --color-surface-hover: color-mix(in oklab, var(--surface) 92%, var(--surface-foreground) 8%);
+  --color-surface-hover: #1A2044;
 
   --color-overlay: var(--overlay);
   --color-overlay-foreground: var(--overlay-foreground);
@@ -144,6 +150,7 @@
   --color-muted: var(--muted);
 
   --color-accent: var(--accent);
+  --color-accent-primary: var(--accent-primary);
   --color-accent-foreground: var(--accent-foreground);
 
   --color-segment: var(--segment);
@@ -178,84 +185,13 @@
   --shadow-overlay: var(--overlay-shadow);
   --shadow-field: var(--field-shadow);
 
-  /* Calculated Variables */
-
-  /* Colors */
-
-  /* --- background shades --- */
-  --color-background-secondary: color-mix(in oklab, var(--background) 96%, var(--foreground) 4%);
-  --color-background-tertiary: color-mix(in oklab, var(--background) 92%, var(--foreground) 8%);
-  --color-background-inverse: var(--foreground);
-
-  /* ------------------------- */
-  --color-default-hover: color-mix(in oklab, var(--default) 96%, var(--default-foreground) 4%);
-  --color-accent-hover: color-mix(in oklab, var(--accent) 90%, var(--accent-foreground) 10%);
-  --color-success-hover: color-mix(in oklab, var(--success) 90%, var(--success-foreground) 10%);
-  --color-warning-hover: color-mix(in oklab, var(--warning) 90%, var(--warning-foreground) 10%);
-  --color-danger-hover: color-mix(in oklab, var(--danger) 90%, var(--danger-foreground) 10%);
-
-  /* Form Field Colors */
-  --color-field-hover: color-mix(in oklab, var(--field-background, var(--default)) 90%, var(--field-foreground, var(--foreground)) 2%);
-  --color-field-focus: var(--field-background, var(--default));
-  --color-field-border-hover: color-mix(in oklab, var(--field-border, var(--border)) 88%, var(--field-foreground, var(--foreground)) 10%);
-  --color-field-border-focus: color-mix(in oklab, var(--field-border, var(--border)) 74%, var(--field-foreground, var(--foreground)) 22%);
-
-  /* Soft Colors */
-  --color-accent-soft: color-mix(in oklab, var(--accent) 15%, transparent);
-  --color-accent-soft-foreground: var(--accent);
-  --color-accent-soft-hover: color-mix(in oklab, var(--accent) 20%, transparent);
-
-  --color-danger-soft: color-mix(in oklab, var(--danger) 15%, transparent);
-  --color-danger-soft-foreground: var(--danger);
-  --color-danger-soft-hover: color-mix(in oklab, var(--danger) 20%, transparent);
-
-  --color-warning-soft: color-mix(in oklab, var(--warning) 15%, transparent);
-  --color-warning-soft-foreground: var(--warning);
-  --color-warning-soft-hover: color-mix(in oklab, var(--warning) 20%, transparent);
-
-  --color-success-soft: color-mix(in oklab, var(--success) 15%, transparent);
-  --color-success-soft-foreground: var(--success);
-  --color-success-soft-hover: color-mix(in oklab, var(--success) 20%, transparent);
-
-  /* Surface Levels - progressively darker/lighter shades for layering */
-  --color-surface-secondary: color-mix(in oklab, var(--surface) 94%, var(--surface-foreground) 6%);
-  --color-surface-tertiary: color-mix(in oklab, var(--surface) 92%, var(--surface-foreground) 8%);
-
-  /* On Surface Colors */
-  --color-on-surface: color-mix(in oklab, var(--surface) 93%, var(--surface-foreground) 7%);
-  --color-on-surface-foreground: var(--surface-foreground);
-  --color-on-surface-hover: color-mix(in oklab, var(--surface) 91%, var(--surface-foreground) 9%);
-  --color-on-surface-focus: color-mix(in oklab, var(--surface) 93%, var(--surface-foreground) 7%);
-
-  /* On Surface Colors - Secondary (on secondary surface) */
-  --color-on-surface-secondary: color-mix(in oklab, var(--surface) 87%, var(--surface-foreground) 13%);
-  --color-on-surface-secondary-foreground: var(--surface-foreground);
-  --color-on-surface-secondary-hover: color-mix(in oklab, var(--surface) 85%, var(--surface-foreground) 15%);
-  --color-on-surface-secondary-focus: color-mix(in oklab, var(--surface) 87%, var(--surface-foreground) 13%);
-
-   /* On Surface Colors - Tertiary (on tertiary surface) */
-  --color-on-surface-tertiary: color-mix(in oklab, var(--surface) 85%, var(--surface-foreground) 15%);
-  --color-on-surface-tertiary-foreground: var(--surface-foreground);
-  --color-on-surface-tertiary-hover: color-mix(in oklab, var(--surface) 84%, var(--surface-foreground) 16%);
-  --color-on-surface-tertiary-focus: color-mix(in oklab, var(--surface) 85%, var(--surface-foreground) 15%);
-
-  /* Separator Colors - Levels */
-  --color-separator-secondary: color-mix(in oklab, var(--surface) 85%, var(--surface-foreground) 15%);
-  --color-separator-tertiary: color-mix(in oklab, var(--surface) 81%, var(--surface-foreground) 19%);
-
-  /* Border Colors - Levels (progressive contrast: default → secondary → tertiary) */
-  /* Light mode: lighter → darker | Dark mode: darker → lighter */
-  --color-border-secondary: color-mix(in oklab, var(--surface) 78%, var(--surface-foreground) 22%);
-  --color-border-tertiary: color-mix(in oklab, var(--surface) 66%, var(--surface-foreground) 34%);
-
-  /* Radius and default sizes - defaults can change by just changing the --radius */
-  --radius-xs: calc(var(--radius) * 0.25); /* 0.125rem (2px) */
-  --radius-sm: calc(var(--radius) * 0.5); /* 0.25rem (4px) */
-  --radius-md: calc(var(--radius) * 0.75); /* 0.375rem (6px) */
-  --radius-lg: calc(var(--radius) * 1); /* 0.5rem (8px) */
-  --radius-xl: calc(var(--radius) * 1.5); /* 0.75rem (12px) */
-  --radius-2xl: calc(var(--radius) * 2); /* 1rem (16px) */
-  --radius-3xl: calc(var(--radius) * 3); /* 1.5rem (24px) */
-  --radius-4xl: calc(var(--radius) * 4); /* 2rem (32px) */
+  /* Radius scale */
+  --radius-xs: calc(var(--radius) * 0.25);
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: calc(var(--radius) * 1);
+  --radius-xl: calc(var(--radius) * 1.5);
+  --radius-2xl: calc(var(--radius) * 2);
+  --radius-3xl: calc(var(--radius) * 3);
+  --radius-4xl: calc(var(--radius) * 4);
 }
-

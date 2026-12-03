@@ -1,87 +1,169 @@
-import React, { useEffect, useCallback, useState } from 'react';
-import { View, Text, Animated, TouchableOpacity } from 'react-native';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useCallback,
+  useEffect,
+  useRef,
+  useMemo,
+  type ReactNode,
+} from 'react';
+import { View, Text, Animated, TouchableOpacity, Platform, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
+import { createElevationShadow } from '@/constants/dream';
 
-interface ToastProps {
-  message: string | null;
-  type?: 'error' | 'success' | 'info';
-  duration?: number;
+export type ToastType = 'error' | 'success' | 'info';
+
+export interface ToastPayload {
+  id: number;
+  message: string;
+  type: ToastType;
+  duration: number;
+}
+
+interface ToastContextValue {
+  toast: ToastPayload | null;
+  showToast: (message: string, type?: ToastType, duration?: number) => void;
+  dismissToast: () => void;
+}
+
+const ToastContext = createContext<ToastContextValue | null>(null);
+
+const TOAST_STYLES: Record<
+  ToastType,
+  { bg: string; border: string; icon: 'circle-exclamation' | 'circle-check' | 'circle-info'; iconColor: string }
+> = {
+  error: {
+    bg: '#3B1628',
+    border: 'rgba(248, 113, 113, 0.55)',
+    icon: 'circle-exclamation',
+    iconColor: '#FCA5A5',
+  },
+  success: {
+    bg: '#102C2A',
+    border: 'rgba(52, 211, 153, 0.5)',
+    icon: 'circle-check',
+    iconColor: '#6EE7B7',
+  },
+  info: {
+    bg: '#1E1D44',
+    border: 'rgba(167, 139, 250, 0.55)',
+    icon: 'circle-info',
+    iconColor: '#C4B5FD',
+  },
+};
+
+function ToastViewport({
+  toast,
+  onDismiss,
+}: {
+  toast: ToastPayload | null;
   onDismiss: () => void;
-}
+}) {
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const [opacity] = useState(() => new Animated.Value(0));
+  const [translateY] = useState(() => new Animated.Value(-16));
+  const useNativeDriver = Platform.OS !== 'web';
+  const isDesktopWeb = Platform.OS === 'web' && width >= 768;
 
-// Shared animated value - persists across re-renders without useRef
-let animatedOpacity: Animated.Value | null = null;
-function getOpacity(): Animated.Value {
-  if (!animatedOpacity) animatedOpacity = new Animated.Value(0);
-  return animatedOpacity;
-}
-
-/**
- * 自动消失的 Toast 提示组件
- */
-export function Toast({ message, type = 'error', duration = 3000, onDismiss }: ToastProps) {
-  const [opacity] = useState(() => getOpacity());
+  const triggerDismiss = useCallback(() => {
+    Animated.parallel([
+      Animated.timing(opacity, { toValue: 0, duration: 180, useNativeDriver }),
+      Animated.timing(translateY, { toValue: -16, duration: 180, useNativeDriver }),
+    ]).start(() => {
+      onDismiss();
+    });
+  }, [opacity, translateY, useNativeDriver, onDismiss]);
 
   useEffect(() => {
-    if (!message) {
-      Animated.timing(opacity, { toValue: 0, duration: 200, useNativeDriver: true }).start();
-      return;
-    }
+    if (!toast) return;
 
-    // Show
-    Animated.timing(opacity, { toValue: 1, duration: 200, useNativeDriver: true }).start();
+    opacity.setValue(0);
+    translateY.setValue(-16);
 
-    // Auto dismiss
+    Animated.parallel([
+      Animated.timing(opacity, { toValue: 1, duration: 200, useNativeDriver }),
+      Animated.timing(translateY, { toValue: 0, duration: 200, useNativeDriver }),
+    ]).start();
+
     const timer = setTimeout(() => {
-      Animated.timing(opacity, { toValue: 0, duration: 300, useNativeDriver: true }).start(() => {
-        onDismiss();
-      });
-    }, duration);
+      triggerDismiss();
+    }, toast.duration);
 
     return () => {
       clearTimeout(timer);
     };
-  }, [message, duration, onDismiss, opacity]);
+  }, [toast, opacity, translateY, useNativeDriver, triggerDismiss]);
 
-  if (!message) return null;
+  if (!toast) return null;
 
-  const bgColor = type === 'error' ? 'rgba(239, 68, 68, 0.9)' :
-    type === 'success' ? 'rgba(34, 197, 94, 0.9)' :
-    'rgba(167, 139, 250, 0.9)';
+  const palette = TOAST_STYLES[toast.type];
+  const topOffset = isDesktopWeb ? 20 : Platform.OS === 'web' ? 16 : Math.max(insets.top + 8, 16);
 
   return (
     <Animated.View
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
       style={{
         position: 'absolute',
-        top: 60,
-        left: 20,
-        right: 20,
-        zIndex: 100,
+        top: topOffset,
+        left: isDesktopWeb ? undefined : 16,
+        right: isDesktopWeb ? 24 : 16,
+        zIndex: 9999,
+        alignItems: isDesktopWeb ? 'flex-end' : 'center',
+        pointerEvents: 'box-none',
         opacity,
-        transform: [{
-          translateY: opacity.interpolate({
-            inputRange: [0, 1],
-            outputRange: [-20, 0],
-          }),
-        }],
+        transform: [{ translateY }],
       }}
-      pointerEvents="box-none"
     >
       <View
-        style={{
-          backgroundColor: bgColor,
-          borderRadius: 16,
-          paddingHorizontal: 20,
-          paddingVertical: 14,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}
+        style={[
+          {
+            width: '100%',
+            maxWidth: isDesktopWeb ? 380 : 420,
+            backgroundColor: palette.bg,
+            borderColor: palette.border,
+            borderWidth: 1,
+            borderRadius: 16,
+            paddingLeft: 16,
+            paddingRight: 8,
+            paddingVertical: 12,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            pointerEvents: 'auto',
+          },
+          createElevationShadow('rgba(0, 0, 0, 0.45)', 8, 24, 8),
+        ]}
       >
-        <Text style={{ color: '#FFFFFF', fontSize: 14, flex: 1, lineHeight: 20 }}>
-          {message}
+        <FontAwesome6 name={palette.icon} size={16} color={palette.iconColor} />
+        <Text
+          style={{
+            color: '#F8F7FC',
+            fontSize: 14,
+            flex: 1,
+            lineHeight: 20,
+            fontWeight: '500',
+          }}
+        >
+          {toast.message}
         </Text>
-        <TouchableOpacity onPress={onDismiss} style={{ marginLeft: 12 }}>
-          <Text style={{ color: '#FFFFFF80', fontSize: 16 }}>✕</Text>
+        <TouchableOpacity
+          onPress={triggerDismiss}
+          accessibilityRole="button"
+          accessibilityLabel="关闭提示"
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          style={{
+            width: 32,
+            height: 32,
+            borderRadius: 16,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <FontAwesome6 name="xmark" size={14} color="#E2DFF2" />
         </TouchableOpacity>
       </View>
     </Animated.View>
@@ -89,18 +171,82 @@ export function Toast({ message, type = 'error', duration = 3000, onDismiss }: T
 }
 
 /**
- * Hook: 管理Toast状态
+ * 应用级 ToastProvider：全局唯一 Toast 队列，彻底杜绝多 Tab 共享单例动画值互相打断的问题
  */
-export function useToast() {
-  const [toast, setToast] = useState<{ message: string; type: 'error' | 'success' | 'info' } | null>(null);
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toast, setToast] = useState<ToastPayload | null>(null);
+  const seqRef = useRef(0);
 
-  const showToast = useCallback((message: string, type: 'error' | 'success' | 'info' = 'error') => {
-    setToast({ message, type });
-  }, []);
+  const showToast = useCallback(
+    (message: string, type: ToastType = 'error', duration: number = 3200) => {
+      if (!message.trim()) return;
+      seqRef.current += 1;
+      setToast({
+        id: seqRef.current,
+        message: message.trim(),
+        type,
+        duration,
+      });
+    },
+    []
+  );
 
   const dismissToast = useCallback(() => {
     setToast(null);
   }, []);
 
-  return { toast, showToast, dismissToast };
+  const value = useMemo<ToastContextValue>(
+    () => ({ toast, showToast, dismissToast }),
+    [toast, showToast, dismissToast]
+  );
+
+  return (
+    <ToastContext.Provider value={value}>
+      {children}
+      <ToastViewport toast={toast} onDismiss={dismissToast} />
+    </ToastContext.Provider>
+  );
+}
+
+/**
+ * 全局 Toast Hook（在无 Provider 的独立单元测试中自动回退到本地状态）
+ */
+export function useToast() {
+  const ctx = useContext(ToastContext);
+  const [localToast, setLocalToast] = useState<ToastPayload | null>(null);
+  const localSeq = useRef(0);
+
+  const localShow = useCallback(
+    (message: string, type: ToastType = 'error', duration: number = 3200) => {
+      localSeq.current += 1;
+      setLocalToast({ id: localSeq.current, message, type, duration });
+    },
+    []
+  );
+
+  const localDismiss = useCallback(() => {
+    setLocalToast(null);
+  }, []);
+
+  if (ctx) {
+    return ctx;
+  }
+
+  return {
+    toast: localToast,
+    showToast: localShow,
+    dismissToast: localDismiss,
+  };
+}
+
+/**
+ * 兼容旧引用：全局已由 ToastProvider 统一渲染，页面内不再重复挂载
+ */
+export function Toast(_props: {
+  message?: string | null;
+  type?: ToastType;
+  duration?: number;
+  onDismiss?: () => void;
+}) {
+  return null;
 }
