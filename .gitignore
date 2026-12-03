@@ -14,3 +14,4 @@ node-compile-cache/
 .env.local
 .env.*.local
 .scratch/
+.claude/

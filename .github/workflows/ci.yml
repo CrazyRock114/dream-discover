@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'upgrade/**']
   pull_request:
     branches: [main]
 
@@ -33,8 +33,11 @@ jobs:
       - name: 静态校验（client + server）
         run: pnpm -w lint:all
 
-      - name: 测试
+      - name: 运行测试（server + client）
         run: pnpm -w test
 
       - name: 构建服务端
         run: cd server && pnpm run build
+
+      - name: 构建前端 Web 产物
+        run: cd client && CI=1 npx expo export --platform web

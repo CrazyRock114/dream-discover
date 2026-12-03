@@ -1,7 +1,5 @@
 import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { LogBox } from 'react-native';
-import Toast from 'react-native-toast-message';
 import { Provider } from '@/components/Provider';
 
 import '../global.css';
@@ -27,7 +25,6 @@ export default function RootLayout() {
         <Stack.Screen name="interpreter-select" options={{ title: "选择解梦师" }} />
         <Stack.Screen name="chat" options={{ title: "解梦对话" }} />
       </Stack>
-      <Toast />
     </Provider>
   );
 }

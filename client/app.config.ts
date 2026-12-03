@@ -2,75 +2,63 @@ import { ExpoConfig, ConfigContext } from 'expo/config';
 
 const appName = process.env.APP_NAME || process.env.EXPO_PUBLIC_APP_NAME || '梦境录';
 const projectId = process.env.APP_ID || process.env.EXPO_PUBLIC_APP_ID;
-const slugAppName = projectId ? `app${projectId}` : 'myapp';
+const slugAppName = projectId ? `app${projectId}` : 'dream-discover';
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   return {
     ...config,
-    "name": appName,
-    "slug": slugAppName,
-    "version": "1.0.0",
-    "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
-    "scheme": "myapp",
-    "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
-    "ios": {
-      "supportsTablet": true
+    name: appName,
+    slug: slugAppName,
+    version: '2.0.0',
+    orientation: 'portrait',
+    icon: './assets/images/icon.png',
+    scheme: 'dreamdiscover',
+    userInterfaceStyle: 'dark',
+    newArchEnabled: true,
+    ios: {
+      supportsTablet: true,
+      bundleIdentifier: 'top.dreamdiscover.app',
     },
-    "android": {
-      "adaptiveIcon": {
-        "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+    android: {
+      adaptiveIcon: {
+        foregroundImage: './assets/images/adaptive-icon.png',
+        backgroundColor: '#0A0D1F',
       },
-      "package": `com.anonymous.x${projectId || '0'}`
+      package: 'top.dreamdiscover.app',
     },
-    "web": {
-      "bundler": "metro",
-      "output": "single",
-      "favicon": "./assets/images/favicon.png"
+    web: {
+      bundler: 'metro',
+      output: 'single',
+      favicon: './assets/images/favicon.png',
     },
-    "plugins": [
-      process.env.EXPO_PUBLIC_BACKEND_BASE_URL ? [
-        "expo-router",
-        {
-          "origin": process.env.EXPO_PUBLIC_BACKEND_BASE_URL
-        }
-      ] : 'expo-router',
+    plugins: [
+      process.env.EXPO_PUBLIC_BACKEND_BASE_URL
+        ? [
+            'expo-router',
+            {
+              origin: process.env.EXPO_PUBLIC_BACKEND_BASE_URL,
+            },
+          ]
+        : 'expo-router',
       [
-        "expo-splash-screen",
+        'expo-splash-screen',
         {
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 200,
-          "resizeMode": "contain",
-          "backgroundColor": "#ffffff"
-        }
+          image: './assets/images/splash-icon.png',
+          imageWidth: 200,
+          resizeMode: 'contain',
+          backgroundColor: '#0A0D1F',
+        },
       ],
       [
-        "expo-image-picker",
+        'expo-av',
         {
-          "photosPermission": `允许周公解梦App访问您的相册，以便您上传或保存图片。`,
-          "cameraPermission": `允许周公解梦App使用您的相机，以便您直接拍摄照片上传。`,
-          "microphonePermission": `允许周公解梦App访问您的麦克风，以便您拍摄带有声音的视频。`
-        }
+          microphonePermission: '允许梦境录访问您的麦克风，以便通过语音记录梦境与向解梦师提问。',
+        },
       ],
-      [
-        "expo-location",
-        {
-          "locationWhenInUsePermission": `周公解梦App需要访问您的位置以提供周边服务及导航功能。`
-        }
-      ],
-      [
-        "expo-camera",
-        {
-          "cameraPermission": `周公解梦App需要访问相机以拍摄照片和视频。`,
-          "microphonePermission": `周公解梦App需要访问麦克风以录制视频声音。`,
-          "recordAudioAndroid": true
-        }
-      ]
+      'expo-secure-store',
     ],
-    "experiments": {
-      "typedRoutes": true
-    }
-  }
-}
+    experiments: {
+      typedRoutes: true,
+    },
+  };
+};
