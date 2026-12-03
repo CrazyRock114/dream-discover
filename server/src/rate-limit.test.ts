@@ -1,6 +1,6 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { createRateLimiter, clientIp } from "./rate-limit.js";
+import { createRateLimiter, clientIp, checkAndHitDualRateLimit } from "./rate-limit.js";
 
 describe("createRateLimiter", () => {
   test("未超限时放行", () => {
@@ -46,9 +46,7 @@ describe("createRateLimiter", () => {
     const t0 = 1_000_000;
     limiter.hit("k", t0);
     assert.equal(limiter.peek("k", t0).allowed, false);
-    // 窗口内仍被拒
     assert.equal(limiter.peek("k", t0 + 500).allowed, false);
-    // 窗口外恢复
     assert.equal(limiter.peek("k", t0 + 1500).allowed, true);
   });
 
@@ -58,8 +56,47 @@ describe("createRateLimiter", () => {
     limiter.hit("k", t0);
     limiter.hit("k", t0 + 900);
     assert.equal(limiter.peek("k", t0 + 950).allowed, false);
-    // 第一次命中滑出窗口，只剩一次
     assert.equal(limiter.peek("k", t0 + 1100).allowed, true);
+  });
+
+  test("桶数超过 maxBuckets 时自动淘汰最旧条目，防止内存膨胀", () => {
+    const limiter = createRateLimiter(60_000, 5, 5);
+    const t0 = 3_000_000;
+    for (let i = 0; i < 20; i++) {
+      limiter.hit(`key-${i}`, t0 + i);
+    }
+    assert.ok(limiter.size() <= 5);
+  });
+});
+
+describe("checkAndHitDualRateLimit（IP + 身份双维防绕过）", () => {
+  test("攻击者不断更换 device key 仍会被 IP 维度限流拦截", () => {
+    const idLimiter = createRateLimiter(60_000, 10);
+    const ipLimiter = createRateLimiter(60_000, 3);
+    const t0 = 4_000_000;
+
+    assert.equal(checkAndHitDualRateLimit(idLimiter, "dev-1", ipLimiter, "1.2.3.4", t0).allowed, true);
+    assert.equal(checkAndHitDualRateLimit(idLimiter, "dev-2", ipLimiter, "1.2.3.4", t0 + 1).allowed, true);
+    assert.equal(checkAndHitDualRateLimit(idLimiter, "dev-3", ipLimiter, "1.2.3.4", t0 + 2).allowed, true);
+    // 第 4 次即使换了全新的 dev-4，仍被同 IP 上限挡下
+    const blocked = checkAndHitDualRateLimit(idLimiter, "dev-4", ipLimiter, "1.2.3.4", t0 + 3);
+    assert.equal(blocked.allowed, false);
+    assert.ok(blocked.retryAfterSeconds > 0);
+    // dev-4 未被误消耗配额
+    assert.equal(idLimiter.peek("dev-4", t0 + 3).allowed, true);
+  });
+
+  test("同身份切换 IP 仍会被身份维度限流拦截", () => {
+    const idLimiter = createRateLimiter(60_000, 2);
+    const ipLimiter = createRateLimiter(60_000, 10);
+    const t0 = 5_000_000;
+
+    assert.equal(checkAndHitDualRateLimit(idLimiter, "user-1", ipLimiter, "10.0.0.1", t0).allowed, true);
+    assert.equal(checkAndHitDualRateLimit(idLimiter, "user-1", ipLimiter, "10.0.0.2", t0 + 1).allowed, true);
+    const blocked = checkAndHitDualRateLimit(idLimiter, "user-1", ipLimiter, "10.0.0.3", t0 + 2);
+    assert.equal(blocked.allowed, false);
+    // 10.0.0.3 未被误消耗配额
+    assert.equal(ipLimiter.peek("10.0.0.3", t0 + 2).allowed, true);
   });
 });
 
@@ -72,7 +109,6 @@ describe("clientIp", () => {
   });
 
   test("兜底解析 x-forwarded-for 时取最右一项", () => {
-    // 最左是客户端可以自己塞的，取最左等于让攻击者自选 IP 绕过限流
     assert.equal(
       clientIp({ headers: { "x-forwarded-for": "6.6.6.6, 5.5.5.5" } }),
       "5.5.5.5"

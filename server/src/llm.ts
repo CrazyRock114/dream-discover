@@ -1,65 +1,96 @@
 /**
- * LLM Client - 纯 OpenAI 兼容 API
- * 
- * 配置优先级：
- * 1. LLM_API_KEY → 使用通用 OpenAI 兼容 API
- * 2. DEEPSEEK_API_KEY → 使用 DeepSeek API（向后兼容）
+ * LLM Client — 通用 OpenAI 兼容流式接口
+ *
+ * - 惰性读取 process.env（兼容任意 dotenv 加载顺序与测试环境切换）
+ * - 支持 maxTokens 成本护栏与 AbortSignal 客户端断连立即中止上游扣费
  */
 import OpenAI from "openai";
 import type { LLMMessage } from "./llm-types.js";
-
-// 通用 LLM 配置（优先级最高）
-const LLM_API_KEY = process.env.LLM_API_KEY || "";
-const LLM_BASE_URL = process.env.LLM_BASE_URL || "https://api.deepseek.com";
-const LLM_MODEL = process.env.LLM_MODEL || "deepseek-chat";
-
-// DeepSeek 向后兼容
-const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY || "";
-const DEEPSEEK_BASE_URL = process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com";
-
-console.log(`[llm] Provider: openai-compatible, Model: ${LLM_MODEL}`);
+import { AppError } from "./errors.js";
 
 export interface LLMStreamChunk {
   content: string | null;
 }
 
-// OpenAI 兼容客户端（懒初始化）
-let openaiClient: OpenAI | null = null;
+export interface StreamChatOptions {
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+  signal?: AbortSignal;
+}
 
-function getOpenAIClient(): OpenAI {
-  if (!openaiClient) {
-    const apiKey = LLM_API_KEY || DEEPSEEK_API_KEY;
-    const baseURL = LLM_API_KEY ? LLM_BASE_URL : DEEPSEEK_BASE_URL;
-    if (!apiKey) {
-      throw new Error("未配置 LLM API Key，请设置 LLM_API_KEY 或 DEEPSEEK_API_KEY 环境变量");
-    }
-    console.log(`[llm] OpenAI client baseURL: ${baseURL}, model: ${LLM_MODEL}`);
-    openaiClient = new OpenAI({ apiKey, baseURL, timeout: 120_000, maxRetries: 1 });
+export type StreamChatFn = (
+  messages: LLMMessage[],
+  options?: StreamChatOptions
+) => AsyncGenerator<LLMStreamChunk>;
+
+let cachedClient: OpenAI | null = null;
+let cachedConfigSignature = "";
+
+function resolveLlmConfig() {
+  const llmApiKey = process.env.LLM_API_KEY || "";
+  const deepseekApiKey = process.env.DEEPSEEK_API_KEY || "";
+  const apiKey = llmApiKey || deepseekApiKey;
+  const baseURL = llmApiKey
+    ? process.env.LLM_BASE_URL || "https://api.deepseek.com"
+    : process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com";
+  const model = process.env.LLM_MODEL || "deepseek-chat";
+  return { apiKey, baseURL, model };
+}
+
+function getOpenAIClient(): { client: OpenAI; defaultModel: string } {
+  const { apiKey, baseURL, model } = resolveLlmConfig();
+  if (!apiKey) {
+    throw new AppError(503, "解梦 AI 服务暂未配置，请稍后再试", { expose: true });
   }
-  return openaiClient;
+
+  const signature = `${apiKey.slice(0, 8)}|${baseURL}`;
+  if (!cachedClient || cachedConfigSignature !== signature) {
+    cachedClient = new OpenAI({
+      apiKey,
+      baseURL,
+      timeout: 90_000,
+      maxRetries: 1,
+    });
+    cachedConfigSignature = signature;
+  }
+
+  return { client: cachedClient, defaultModel: model };
 }
 
 /**
- * Stream chat completion
+ * Stream chat completion with cost & abort guardrails
  */
 export async function* streamChat(
   messages: LLMMessage[],
-  options?: { model?: string; temperature?: number }
+  options?: StreamChatOptions
 ): AsyncGenerator<LLMStreamChunk> {
-  const client = getOpenAIClient();
-  const model = options?.model || LLM_MODEL;
+  const { client, defaultModel } = getOpenAIClient();
+  const model = options?.model || defaultModel;
   const temperature = options?.temperature ?? 0.55;
+  const maxTokens = options?.maxTokens ?? 2200;
 
-  const stream = await client.chat.completions.create({
-    model,
-    messages,
-    temperature,
-    stream: true,
-  });
+  if (options?.signal?.aborted) {
+    return;
+  }
+
+  const stream = await client.chat.completions.create(
+    {
+      model,
+      messages,
+      temperature,
+      max_tokens: maxTokens,
+      stream: true,
+    },
+    options?.signal ? { signal: options.signal } : undefined
+  );
 
   for await (const chunk of stream) {
-    const content = chunk.choices[0]?.delta?.content || null;
-    if (content !== null) {
+    if (options?.signal?.aborted) {
+      break;
+    }
+    const content = chunk.choices[0]?.delta?.content ?? null;
+    if (content !== null && content.length > 0) {
       yield { content };
     }
   }

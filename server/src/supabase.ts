@@ -1,33 +1,35 @@
 /**
- * Supabase Admin Client
- * 用于后端验证 JWT token、操作用户数据
- * 使用 Service Role Key，拥有最高权限
+ * Supabase Admin Client（惰性初始化）
+ *
+ * - 未配置 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 时导入绝不崩溃
+ * - 仅用于按需创建或同步 Supabase Auth 用户，彻底废除每次登录调用 listUsers()
  */
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
-const SUPABASE_URL = process.env.SUPABASE_URL || "";
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+let cachedClient: SupabaseClient | null = null;
+let cachedSignature = "";
 
-if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-  console.warn("[supabase] SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY not set. Auth features will be disabled.");
+export function isSupabaseConfigured(): boolean {
+  return Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
 
-export const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-  auth: {
-    autoRefreshToken: false,
-    persistSession: false,
-  },
-});
-
-/**
- * 验证 JWT token，返回用户信息
- */
-export async function verifyAuthToken(token: string): Promise<{ userId: string; email?: string } | null> {
-  try {
-    const { data, error } = await supabaseAdmin.auth.getUser(token);
-    if (error || !data.user) return null;
-    return { userId: data.user.id, email: data.user.email };
-  } catch {
+export function getSupabaseAdmin(): SupabaseClient | null {
+  const url = process.env.SUPABASE_URL || "";
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!url || !serviceRoleKey) {
     return null;
   }
+
+  const sig = `${url}|${serviceRoleKey.slice(0, 8)}`;
+  if (!cachedClient || cachedSignature !== sig) {
+    cachedClient = createClient(url, serviceRoleKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    });
+    cachedSignature = sig;
+  }
+
+  return cachedClient;
 }
