@@ -1,6 +1,11 @@
 /**
- * Cloudflare R2 (S3-compatible) Storage Client
+ * Cloudflare R2 (S3-compatible) Storage Client（预留归档模块）
+ *
+ * - 修复空 R2_ENDPOINT 经 normalizeEndpoint("") 变为 "https://" 绕过非空检查的 Bug
+ * - 惰性读取环境变量；净化对象 Key 防止路径穿越；移除暴露内部 Account ID 的预签名失败回退
  */
+import crypto from "crypto";
+import path from "path";
 import {
   S3Client,
   PutObjectCommand,
@@ -10,116 +15,101 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
-/**
- * Normalize R2 endpoint URL: ensure https:// prefix and no trailing slash
- */
-function normalizeEndpoint(url: string): string {
-  let endpoint = url.trim();
+export function normalizeEndpoint(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed) return "";
+  let endpoint = trimmed;
   if (!endpoint.startsWith("http://") && !endpoint.startsWith("https://")) {
     endpoint = "https://" + endpoint;
   }
-  return endpoint.replace(/\/$/, "");
+  return endpoint.replace(/\/+$/, "");
 }
 
-const R2_ENDPOINT_RAW = process.env.R2_ENDPOINT || "";
-const R2_ENDPOINT = normalizeEndpoint(R2_ENDPOINT_RAW);
-const R2_ACCESS_KEY_ID = process.env.R2_ACCESS_KEY_ID || "";
-const R2_SECRET_ACCESS_KEY = process.env.R2_SECRET_ACCESS_KEY || "";
-const R2_BUCKET_NAME = process.env.R2_BUCKET_NAME || "";
-const R2_PUBLIC_URL = process.env.R2_PUBLIC_URL || "";
-
-if (!R2_ENDPOINT_RAW) {
-  console.warn("[r2-storage] R2_ENDPOINT is not set. File uploads will fail.");
-} else {
-  console.log(`[r2-storage] Endpoint normalized: ${R2_ENDPOINT.substring(0, 40)}...`);
+function getR2Config() {
+  return {
+    endpoint: normalizeEndpoint(process.env.R2_ENDPOINT || ""),
+    accessKeyId: process.env.R2_ACCESS_KEY_ID || "",
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY || "",
+    bucketName: process.env.R2_BUCKET_NAME || "",
+    publicUrl: (process.env.R2_PUBLIC_URL || "").trim().replace(/\/+$/, ""),
+  };
 }
 
-// R2 client (lazy init)
-let r2Client: S3Client | null = null;
-function getR2Client(): S3Client {
-  if (!r2Client) {
-    if (!R2_ENDPOINT || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) {
-      throw new Error("R2 存储未配置。请设置 R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY 环境变量");
-    }
-    r2Client = new S3Client({
+let cachedClient: S3Client | null = null;
+let cachedSig = "";
+
+function getR2Client(): { client: S3Client; bucketName: string; publicUrl: string } {
+  const cfg = getR2Config();
+  if (!cfg.endpoint || !cfg.accessKeyId || !cfg.secretAccessKey || !cfg.bucketName) {
+    throw new Error("R2 storage is not configured");
+  }
+
+  const sig = `${cfg.endpoint}|${cfg.accessKeyId.slice(0, 6)}|${cfg.bucketName}`;
+  if (!cachedClient || cachedSig !== sig) {
+    cachedClient = new S3Client({
       region: "auto",
-      endpoint: R2_ENDPOINT,
+      endpoint: cfg.endpoint,
       credentials: {
-        accessKeyId: R2_ACCESS_KEY_ID,
-        secretAccessKey: R2_SECRET_ACCESS_KEY,
+        accessKeyId: cfg.accessKeyId,
+        secretAccessKey: cfg.secretAccessKey,
       },
     });
+    cachedSig = sig;
   }
-  return r2Client;
+
+  return { client: cachedClient, bucketName: cfg.bucketName, publicUrl: cfg.publicUrl };
 }
 
-/**
- * Upload a file
- * Returns the storage key
- */
+function sanitizeExtension(fileName: string): string {
+  const ext = path.extname(fileName).toLowerCase().replace(/[^a-z0-9.]/g, "");
+  return ext.length > 1 && ext.length <= 8 ? ext : ".m4a";
+}
+
 export async function uploadFile(params: {
   fileContent: Buffer;
   fileName: string;
   contentType?: string;
 }): Promise<string> {
-  const uuidPrefix = crypto.randomUUID().split("-")[0];
-  const key = `${uuidPrefix}_${params.fileName}`;
+  const { client, bucketName } = getR2Client();
+  const ext = sanitizeExtension(params.fileName);
+  const key = `dream-audio/${Date.now()}-${crypto.randomUUID()}${ext}`;
 
-  console.log(`[r2-storage] Uploading to bucket: ${R2_BUCKET_NAME}, key: ${key}, size: ${params.fileContent.length} bytes`);
-
-  try {
-    await getR2Client().send(
-      new PutObjectCommand({
-        Bucket: R2_BUCKET_NAME,
-        Key: key,
-        Body: params.fileContent,
-        ContentType: params.contentType,
-      })
-    );
-    console.log(`[r2-storage] Upload success: ${key}`);
-    return key;
-  } catch (err: any) {
-    console.error(`[r2-storage] Upload failed: ${err.message}, endpoint: ${R2_ENDPOINT.substring(0, 50)}...`);
-    throw err;
-  }
+  await client.send(
+    new PutObjectCommand({
+      Bucket: bucketName,
+      Key: key,
+      Body: params.fileContent,
+      ContentType: params.contentType || "application/octet-stream",
+      ContentDisposition: "attachment",
+    })
+  );
+  return key;
 }
 
-/**
- * Generate a presigned URL for file access
- */
 export async function generatePresignedUrl(params: {
   key: string;
   expireTime?: number;
 }): Promise<string> {
-  if (R2_PUBLIC_URL) {
-    return `${R2_PUBLIC_URL}/${params.key}`;
+  const { client, bucketName, publicUrl } = getR2Client();
+  if (publicUrl) {
+    return `${publicUrl}/${params.key.replace(/^\/+/, "")}`;
   }
 
-  try {
-    const command = new GetObjectCommand({
-      Bucket: R2_BUCKET_NAME,
-      Key: params.key,
-    });
+  const command = new GetObjectCommand({
+    Bucket: bucketName,
+    Key: params.key,
+  });
 
-    const url = await getSignedUrl(getR2Client(), command, {
-      expiresIn: params.expireTime || 86400,
-    });
-    return url;
-  } catch (err: any) {
-    console.warn(`[r2-storage] getSignedUrl failed: ${err.message}, falling back to direct URL construction`);
-    // Fallback: construct direct URL (bucket must allow public read or use custom domain)
-    const endpoint = R2_ENDPOINT.replace(/\/$/, "");
-    return `${endpoint}/${R2_BUCKET_NAME}/${params.key}`;
-  }
+  return getSignedUrl(client, command, {
+    expiresIn: params.expireTime || 3600,
+  });
 }
 
-/**
- * Read a file from storage
- */
 export async function readFile(params: { key: string }): Promise<Buffer> {
-  const response = await getR2Client().send(
+  const { client, bucketName } = getR2Client();
+  const response = await client.send(
     new GetObjectCommand({
-      Bucket: R2_BUCKET_NAME,
+      Bucket: bucketName,
       Key: params.key,
     })
   );
@@ -127,27 +117,23 @@ export async function readFile(params: { key: string }): Promise<Buffer> {
   return Buffer.from(bytes || []);
 }
 
-/**
- * Delete a file from storage
- */
 export async function deleteFile(params: { key: string }): Promise<boolean> {
-  await getR2Client().send(
+  const { client, bucketName } = getR2Client();
+  await client.send(
     new DeleteObjectCommand({
-      Bucket: R2_BUCKET_NAME,
+      Bucket: bucketName,
       Key: params.key,
     })
   );
   return true;
 }
 
-/**
- * Check if a file exists in storage
- */
 export async function fileExists(params: { key: string }): Promise<boolean> {
   try {
-    await getR2Client().send(
+    const { client, bucketName } = getR2Client();
+    await client.send(
       new HeadObjectCommand({
-        Bucket: R2_BUCKET_NAME,
+        Bucket: bucketName,
         Key: params.key,
       })
     );

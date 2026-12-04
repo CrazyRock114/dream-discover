@@ -3,15 +3,18 @@
   "private": true,
   "version": "0.0.0",
   "scripts": {
-    "dev": "pnpm run dev:server & pnpm run dev:client",
-    "dev:server": "cd server && NODE_ENV=development PORT=9091 npx tsx watch ./src/index.ts",
+    "dev": "sh -c 'trap \"kill 0\" INT TERM EXIT; pnpm run dev:server & pnpm run dev:client & wait'",
+    "dev:server": "cd server && pnpm run dev",
     "dev:client": "cd client && EXPO_PUBLIC_BACKEND_BASE_URL=http://localhost:9091 npx expo start --web --clear",
     "build": "cd server && pnpm run build",
     "start": "cd server && pnpm run start",
     "preinstall": "npx only-allow pnpm",
     "lint:client": "cd client && pnpm run lint",
     "lint:server": "cd server && pnpm run lint",
-    "lint:all": "pnpm run lint:client && pnpm run lint:server"
+    "lint:all": "pnpm run lint:client && pnpm run lint:server",
+    "test:client": "cd client && pnpm run test",
+    "test:server": "cd server && pnpm run test",
+    "test": "pnpm run test:server && pnpm run test:client"
   },
   "dependencies": {},
   "devDependencies": {},
@@ -22,9 +25,6 @@
   "pnpm": {
     "overrides": {
       "esbuild": "0.27.2"
-    },
-    "patchedDependencies": {
-      "expo@54.0.33": "patches/expo@54.0.33.patch"
     }
   }
 }

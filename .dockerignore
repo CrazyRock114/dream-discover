@@ -1,9 +1,15 @@
 node_modules
 dist
+server/dist
+client/dist
 .expo
 .expo-shared
 .DS_Store
 .git
-client/dist
+.claude
+.scratch
+.env
+.env.*
+!.env.example
 logs
 *.tsbuildinfo
